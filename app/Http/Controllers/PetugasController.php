@@ -12,7 +12,9 @@ class PetugasController extends Controller
 {
     public function index()
     {
-        $petugas = User::where('role', Role::Petugas->value)->withCount('transaksi')->orderBy('name')->get();
+        $petugas = User::where('role', Role::Petugas->value)
+            ->withCount(['transaksi', 'pembayaran', 'riwayatStatus', 'notifikasiWa'])
+            ->orderBy('name')->get();
 
         return view('petugas.index', compact('petugas'));
     }
@@ -57,8 +59,29 @@ class PetugasController extends Controller
     {
         abort_unless($petugas->role === Role::Petugas, 404);
 
-        $petugas->update(['is_active' => ! $petugas->is_active]);
+        $petugas->update(['is_active' => !$petugas->is_active]);
 
         return back()->with('success', 'Akun ' . $petugas->name . ($petugas->is_active ? ' diaktifkan.' : ' dinonaktifkan.'));
+    }
+
+    /**
+     * Hapus permanen hanya untuk akun yang belum pernah dipakai (tanpa riwayat).
+     * Akun yang sudah punya riwayat harus dinonaktifkan agar riwayat transaksi tetap utuh.
+     */
+    public function destroy(User $petugas): RedirectResponse
+    {
+        abort_unless($petugas->role === Role::Petugas, 404);
+
+        if ($petugas->punyaRiwayat()) {
+            return back()->with('error', "Akun {$petugas->name} sudah memiliki riwayat transaksi sehingga tidak dapat dihapus. Gunakan tombol Nonaktifkan agar akun tidak bisa login.");
+        }
+
+        try {
+            $petugas->delete();
+        } catch (\Illuminate\Database\QueryException $e) {
+            return back()->with('error', 'Akun tidak dapat dihapus karena masih terkait dengan data lain.');
+        }
+
+        return redirect()->route('petugas.index')->with('success', "Akun petugas {$petugas->name} berhasil dihapus.");
     }
 }

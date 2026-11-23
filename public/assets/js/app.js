@@ -9,6 +9,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const tombol = e.relatedTarget;
       modal.querySelector('form').action = tombol.dataset.action;
       modal.querySelector('[data-nama]').textContent = tombol.dataset.nama;
+      // Keterangan bisa diganti per tombol (data-catatan); bila kosong pakai teks bawaan
+      const catatan = modal.querySelector('[data-catatan]');
+      if (!modal.dataset.catatanAwal) modal.dataset.catatanAwal = catatan.textContent;
+      catatan.textContent = tombol.dataset.catatan || modal.dataset.catatanAwal;
     });
   }
 
