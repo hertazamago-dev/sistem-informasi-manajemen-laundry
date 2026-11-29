@@ -41,6 +41,9 @@ class LaporanController extends Controller
         $nama = 'laporan-' . $jenis . '-' . now()->format('Ymd-His');
 
         if ($format === 'pdf') {
+            if (!class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+                return back()->with('error', 'Export PDF belum bisa dipakai karena pustaka PDF belum terpasang. Jalankan: composer require barryvdh/laravel-dompdf. Sementara itu gunakan tombol Cetak lalu pilih "Simpan sebagai PDF".');
+            }
             return \Barryvdh\DomPDF\Facade\Pdf::loadView('laporan.dokumen', ['laporan' => $laporan, 'mode' => 'pdf'])
                 ->setPaper('a4', count($laporan['kolom']) > 6 ? 'landscape' : 'portrait')
                 ->download($nama . '.pdf');
@@ -78,7 +81,7 @@ class LaporanController extends Controller
 
         // Ringkasan status laundry: hanya jumlah, tanpa nominal
         $perStatus = Transaksi::selectRaw('status_laundry, count(*) as jml')->groupBy('status_laundry')->pluck('jml', 'status_laundry');
-        $statusRingkas = collect(StatusLaundry::cases())->map(fn ($s) => ['status' => $s, 'jumlah' => (int) ($perStatus[$s->value] ?? 0)]);
+        $statusRingkas = collect(StatusLaundry::cases())->map(fn($s) => ['status' => $s, 'jumlah' => (int) ($perStatus[$s->value] ?? 0)]);
 
         return view('laporan.rekap-saya', compact('transaksi', 'pembayaran', 'statusRingkas'));
     }

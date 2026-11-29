@@ -9,6 +9,17 @@
         $tertahan = $berikutnya === \App\Enums\StatusLaundry::SudahDiambil && !$lunas; // belum lunas, belum boleh diambil
     @endphp
 
+    {{-- Banner kembalian: muncul setelah pembayaran yang melebihi sisa tagihan --}}
+    @if ($operasional && session('kembalian'))
+        <div class="alert alert-warning d-flex align-items-center gap-3 no-print">
+            <i class="bi bi-cash-coin fs-3"></i>
+            <div>
+                <div class="fw-bold">Kembalian untuk pelanggan: @rupiah(session('kembalian'))</div>
+                <div class="small">Serahkan uang kembalian sebelum pelanggan pergi.</div>
+            </div>
+        </div>
+    @endif
+
     {{-- Tombol WA muncul langsung setelah status diubah --}}
     @if ($operasional && session('wa_status') && in_array(session('wa_status'), array_map(fn($s) => $s->value, $statusWa), true))
         <div class="alert alert-success d-flex justify-content-between align-items-center flex-wrap gap-2 no-print">
@@ -122,11 +133,14 @@
                                 href="{{ route('pelanggan.show', $transaksi->pelanggan) }}"
                                 class="fw-semibold text-decoration-none">{{ $transaksi->pelanggan->nama }}</a></div>
                         <div class="col-sm-6"><span class="text-muted">Petugas penerima:</span>
-                            {{ $transaksi->petugas->name }}</div>
+                            {{ $transaksi->petugas->name }}
+                        </div>
                         <div class="col-sm-6"><span class="text-muted">Tanggal masuk:</span>
-                            {{ $transaksi->tanggal_masuk->format('d/m/Y H:i') }}</div>
+                            {{ $transaksi->tanggal_masuk->format('d/m/Y H:i') }}
+                        </div>
                         <div class="col-sm-6"><span class="text-muted">Estimasi selesai:</span>
-                            {{ $transaksi->estimasi_selesai->format('d/m/Y H:i') }}</div>
+                            {{ $transaksi->estimasi_selesai->format('d/m/Y H:i') }}
+                        </div>
                         @if ($transaksi->catatan)
                         <div class="col-12"><span class="text-muted">Catatan:</span> {{ $transaksi->catatan }}</div>@endif
                     </div>
@@ -145,7 +159,8 @@
                             <li>
                                 <x-badge-status :status="$r->status" />
                                 <div class="small text-muted mt-1">{{ $r->waktu->format('d/m/Y H:i') }} &middot; oleh
-                                    {{ $r->petugas->name }}</div>
+                                    {{ $r->petugas->name }}
+                                </div>
                                 @if ($r->catatan)
                                 <div class="small">{{ $r->catatan }}</div>@endif
                             </li>
@@ -180,17 +195,19 @@
                     @if ($operasional && $transaksi->sisa > 0)
                         <form method="POST" action="{{ route('pembayaran.store', $transaksi) }}" data-sekali class="mb-3">
                             @csrf
-                            <label class="form-label small mb-1">Catat pembayaran tunai</label>
+                            <label class="form-label small mb-1">Uang yang diterima dari pelanggan (tunai)</label>
                             <div class="input-group mb-2">
                                 <span class="input-group-text">Rp</span>
-                                <input type="number" name="jumlah_bayar" id="jumlahBayar" min="1" max="{{ $transaksi->sisa }}"
-                                    value="{{ old('jumlah_bayar') }}"
-                                    class="form-control @error('jumlah_bayar') is-invalid @enderror" placeholder="Jumlah bayar">
-                                <button type="button" class="btn btn-outline-primary"
-                                    onclick="document.getElementById('jumlahBayar').value={{ $transaksi->sisa }}">Lunasi</button>
-                                @error('jumlah_bayar')
+                                <input type="number" name="uang_diterima" id="uangDiterima" min="1"
+                                    data-sisa="{{ $transaksi->sisa }}" value="{{ old('uang_diterima') }}"
+                                    class="form-control @error('uang_diterima') is-invalid @enderror"
+                                    placeholder="Contoh: 100000">
+                                <button type="button" class="btn btn-outline-primary" id="tombolPas">Uang pas</button>
+                                @error('uang_diterima')
                                 <div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
+                            {{-- Pratinjau kembalian / sisa tagihan (diisi JavaScript di bawah) --}}
+                            <div id="infoKembalian"></div>
                             <input type="text" name="catatan" class="form-control form-control-sm mb-2" maxlength="255"
                                 placeholder="Catatan (opsional, mis. DP)">
                             <button class="btn btn-success w-100"><i class="bi bi-check2-circle"></i> Simpan Pembayaran</button>
@@ -203,8 +220,12 @@
                             <div>
                                 <div class="fw-semibold">@rupiah($b->jumlah_bayar) <span class="bdg bdg-abu ms-1">Tunai</span>
                                 </div>
+                                @if ($b->kembalian > 0)
+                                    <div class="small text-muted">Uang diterima @rupiah($b->uang_diterima), kembalian
+                                @rupiah($b->kembalian)</div>@endif
                                 <div class="small text-muted">{{ $b->kode }} &middot;
-                                    {{ $b->tanggal_bayar->format('d/m/Y H:i') }} &middot; {{ $b->petugas->name }}</div>
+                                    {{ $b->tanggal_bayar->format('d/m/Y H:i') }} &middot; {{ $b->petugas->name }}
+                                </div>
                             </div>
                             <a href="{{ route('pembayaran.bukti', $b) }}" target="_blank" class="btn btn-sm btn-light"
                                 title="Cetak bukti"><i class="bi bi-printer"></i></a>
@@ -219,7 +240,8 @@
             <div class="cardx">
                 <div class="cardx-head">
                     <h2><i class="bi bi-whatsapp text-success"></i>
-                        {{ $operasional ? 'Beritahu Pelanggan' : 'Log Pesan WhatsApp' }}</h2>
+                        {{ $operasional ? 'Beritahu Pelanggan' : 'Log Pesan WhatsApp' }}
+                    </h2>
                 </div>
                 <div class="cardx-body">
                     @if ($operasional)
@@ -245,7 +267,8 @@
                         <div class="small py-2 border-top">
                             <x-badge-status :status="$n->status" />
                             <div class="text-muted mt-1">Disiapkan {{ $n->dibuat_pada->format('d/m/Y H:i') }} oleh
-                                {{ $n->petugas->name }}</div>
+                                {{ $n->petugas->name }}
+                            </div>
                         </div>
                     @empty
                         <div class="small text-muted">Belum ada pesan yang disiapkan.</div>
@@ -255,3 +278,33 @@
         </div>
     </div>
 @endsection
+@push('scripts')
+    <script>
+        // Pratinjau kembalian / sisa tagihan saat petugas mengetik uang yang diterima
+        const inputBayar = document.getElementById('uangDiterima');
+        if (inputBayar) {
+            const info = document.getElementById('infoKembalian');
+            const sisa = parseInt(inputBayar.dataset.sisa, 10);
+            const rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+
+            const perbarui = () => {
+                const uang = parseInt(inputBayar.value, 10) || 0;
+                if (uang <= 0) { info.className = ''; info.textContent = ''; return; }
+                if (uang > sisa) {
+                    info.className = 'alert alert-warning py-2 small mb-2';
+                    info.innerHTML = '<b>Kembalian: ' + rp(uang - sisa) + '</b><br>Yang dicatat ke tagihan: ' + rp(sisa) + ' (lunas).';
+                } else if (uang === sisa) {
+                    info.className = 'alert alert-success py-2 small mb-2';
+                    info.textContent = 'Uang pas. Tagihan akan lunas.';
+                } else {
+                    info.className = 'alert alert-info py-2 small mb-2';
+                    info.textContent = 'Sisa tagihan setelah ini: ' + rp(sisa - uang);
+                }
+            };
+
+            inputBayar.addEventListener('input', perbarui);
+            document.getElementById('tombolPas').addEventListener('click', () => { inputBayar.value = sisa; perbarui(); });
+            perbarui();
+        }
+    </script>
+@endpush

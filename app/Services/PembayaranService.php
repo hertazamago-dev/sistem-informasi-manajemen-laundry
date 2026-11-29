@@ -12,26 +12,22 @@ use RuntimeException;
 
 class PembayaranService
 {
-    /**
-     * Mencatat pembayaran (boleh dicicil) dan memperbarui total_dibayar + status pembayaran.
-     * Pembayaran tidak boleh melebihi sisa tagihan.
-     */
-    public function catat(Transaksi $transaksi, int $jumlah, User $petugas, ?string $catatan = null, ?Carbon $waktu = null): Pembayaran
+    public function catat(Transaksi $transaksi, int $uangDiterima, User $petugas, ?string $catatan = null, ?Carbon $waktu = null): Pembayaran
     {
-        return DB::transaction(function () use ($transaksi, $jumlah, $petugas, $catatan, $waktu) {
-            // Kunci baris transaksi agar dua pembayaran bersamaan tidak saling menimpa
+        return DB::transaction(function () use ($transaksi, $uangDiterima, $petugas, $catatan, $waktu) {
             $transaksi = Transaksi::lockForUpdate()->findOrFail($transaksi->id);
             $sisa = $transaksi->total - $transaksi->total_dibayar;
 
             if ($sisa <= 0) {
                 throw new RuntimeException('Transaksi ini sudah lunas.');
             }
-            if ($jumlah <= 0) {
-                throw new RuntimeException('Jumlah bayar harus lebih dari nol.');
+            if ($uangDiterima <= 0) {
+                throw new RuntimeException('Uang yang diterima harus lebih dari nol.');
             }
-            if ($jumlah > $sisa) {
-                throw new RuntimeException('Jumlah bayar melebihi sisa tagihan (Rp ' . number_format($sisa, 0, ',', '.') . ').');
-            }
+
+            // Bagian yang masuk ke tagihan paling banyak sebesar sisa; selebihnya dikembalikan
+            $dibayarkan = min($uangDiterima, $sisa);
+            $kembalian = $uangDiterima - $dibayarkan;
 
             $waktu = $waktu ?? now();
 
@@ -39,16 +35,18 @@ class PembayaranService
                 'kode' => $this->kodeBaru($waktu),
                 'transaksi_id' => $transaksi->id,
                 'user_id' => $petugas->id,
-                'jumlah_bayar' => $jumlah,
+                'jumlah_bayar' => $dibayarkan,
+                'uang_diterima' => $uangDiterima,
+                'kembalian' => $kembalian,
                 'metode' => 'tunai',
                 'tanggal_bayar' => $waktu,
                 'catatan' => $catatan,
             ]);
 
-            $dibayar = $transaksi->total_dibayar + $jumlah;
+            $totalDibayar = $transaksi->total_dibayar + $dibayarkan;
             $transaksi->update([
-                'total_dibayar' => $dibayar,
-                'status_pembayaran' => StatusPembayaran::hitung($transaksi->total, $dibayar),
+                'total_dibayar' => $totalDibayar,
+                'status_pembayaran' => StatusPembayaran::hitung($transaksi->total, $totalDibayar),
             ]);
 
             return $pembayaran;

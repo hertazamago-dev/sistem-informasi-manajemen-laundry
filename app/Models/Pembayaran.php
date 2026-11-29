@@ -9,8 +9,17 @@ class Pembayaran extends Model
 {
     protected $table = 'pembayaran';
 
-    protected $fillable = ['kode', 'transaksi_id', 'user_id', 'jumlah_bayar', 'metode', 'tanggal_bayar', 'catatan'];
-
+    protected $fillable = [
+        'kode',
+        'transaksi_id',
+        'user_id',
+        'jumlah_bayar',
+        'uang_diterima',
+        'kembalian',
+        'metode',
+        'tanggal_bayar',
+        'catatan',
+    ];
     protected function casts(): array
     {
         return ['tanggal_bayar' => 'datetime'];

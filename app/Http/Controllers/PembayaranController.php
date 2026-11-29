@@ -16,7 +16,7 @@ class PembayaranController extends Controller
         try {
             $pembayaran = $service->catat(
                 $transaksi,
-                (int) $request->jumlah_bayar,
+                (int) $request->uang_diterima,
                 $request->user(),
                 $request->catatan
             );
@@ -24,7 +24,13 @@ class PembayaranController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', "Pembayaran {$pembayaran->kode} berhasil dicatat.");
+        $pesan = "Pembayaran {$pembayaran->kode} berhasil dicatat.";
+        if ($pembayaran->kembalian > 0) {
+            $pesan .= ' Kembalian untuk pelanggan: Rp ' . number_format($pembayaran->kembalian, 0, ',', '.') . '.';
+        }
+
+        // 'kembalian' memunculkan banner besar di halaman detail agar petugas tidak lupa mengembalikan uang
+        return back()->with('success', $pesan)->with('kembalian', $pembayaran->kembalian);
     }
 
     public function bukti(Pembayaran $pembayaran)
