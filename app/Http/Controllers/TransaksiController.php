@@ -49,13 +49,28 @@ class TransaksiController extends Controller
 
     public function show(Transaksi $transaksi, StatusService $status, WhatsAppService $wa)
     {
-        $transaksi->load(['pelanggan', 'petugas', 'details.layanan', 'pembayaran.petugas', 'riwayat.petugas', 'notifikasi.petugas']);
+        $transaksi->load([
+            'pelanggan',
+            'petugas',
+            'details.layanan',
+            'pembayaran.petugas',
+            'riwayat.petugas',
+            'riwayat.detail',
+            'notifikasi.petugas',
+        ]);
+
+        // Satu baris proses per layanan: alur dan langkah berikutnya bisa berbeda tiap layanan
+        $proses = $transaksi->details->map(fn($detail) => [
+            'detail' => $detail,
+            'alur' => $status->alurDetail($detail),
+            'berikutnya' => $status->berikutnyaDetail($detail),
+        ]);
 
         return view('transaksi.show', [
             'transaksi' => $transaksi,
-            'alur' => $status->alur($transaksi),
-            'berikutnya' => $status->berikutnya($transaksi),
-            'statusWa' => $wa->statusTersedia($transaksi),
+            'proses' => $proses,
+            'jumlahSiap' => $transaksi->details->filter(fn($d) => $d->status_laundry === StatusLaundry::SiapDiambil)->count(),
+            'pratinjauWa' => $wa->pesan($transaksi),
         ]);
     }
 

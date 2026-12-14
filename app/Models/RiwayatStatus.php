@@ -13,7 +13,7 @@ class RiwayatStatus extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['transaksi_id', 'user_id', 'status', 'catatan', 'waktu'];
+    protected $fillable = ['transaksi_id', 'detail_transaksi_id', 'user_id', 'status', 'catatan', 'waktu'];
 
     protected function casts(): array
     {
@@ -23,6 +23,12 @@ class RiwayatStatus extends Model
     public function transaksi(): BelongsTo
     {
         return $this->belongsTo(Transaksi::class);
+    }
+
+    /** Layanan yang berubah statusnya (kosong untuk catatan level transaksi, mis. laundry diterima/diambil). */
+    public function detail(): BelongsTo
+    {
+        return $this->belongsTo(DetailTransaksi::class, 'detail_transaksi_id');
     }
 
     public function petugas(): BelongsTo

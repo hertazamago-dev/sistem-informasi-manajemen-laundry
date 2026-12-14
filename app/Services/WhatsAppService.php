@@ -10,28 +10,34 @@ use App\Support\Format;
 
 /**
  * Menyiapkan pesan WhatsApp untuk pelanggan.
+ * Pesan memuat status SETIAP layanan, karena tiap layanan bisa berada di tahap berbeda.
+ *
  * Driver "link": membuat tautan wa.me, petugas yang menekan Kirim di WhatsApp.
  * Untuk otomatis penuh, tambahkan driver baru (mis. Cloud API / gateway) di method kirim().
  */
 class WhatsAppService
 {
-    public function __construct(private StatusService $statusService)
-    {
-    }
+    /** Template yang dipakai untuk tiap status keseluruhan transaksi (lihat config/laundry.php). */
+    private const TEMPLATE = [
+        'menunggu' => 'menunggu',
+        'dicuci' => 'proses',
+        'dikeringkan' => 'proses',
+        'disetrika' => 'proses',
+        'siap_diambil' => 'siap_diambil',
+        'sudah_diambil' => 'sudah_diambil',
+    ];
 
-    /** Status yang boleh dikirimi pesan = status yang ada di alur transaksi. */
-    public function statusTersedia(Transaksi $transaksi): array
-    {
-        return $this->statusService->alur($transaksi);
-    }
-
-    public function pesan(Transaksi $transaksi, StatusLaundry $status): string
+    /** Pesan berisi kondisi terkini seluruh layanan dalam transaksi. */
+    public function pesan(Transaksi $transaksi): string
     {
         $transaksi->loadMissing('pelanggan', 'details');
 
-        $isi = strtr(config('laundry.pesan.' . $status->value), [
+        $template = config('laundry.pesan.' . self::TEMPLATE[$transaksi->status_laundry->value]);
+
+        return strtr($template, [
             '{nama}' => $transaksi->pelanggan->nama,
             '{kode}' => $transaksi->kode,
+            '{rincian}' => $this->rincian($transaksi),
             '{layanan}' => $transaksi->details->pluck('nama_layanan')->implode(', '),
             '{total}' => number_format($transaksi->total, 0, ',', '.'),
             '{sisa}' => number_format($transaksi->sisa, 0, ',', '.'),
@@ -40,21 +46,27 @@ class WhatsAppService
             '{alamat}' => config('laundry.alamat'),
             '{jam}' => config('laundry.jam_operasional'),
         ]);
+    }
 
-        return $isi;
+    /** Satu baris per layanan: "• Cuci Kering (3 kg): *Dikeringkan*" */
+    private function rincian(Transaksi $transaksi): string
+    {
+        return $transaksi->details->map(
+            fn($d) => '• ' . $d->nama_layanan . ' (' . Format::jumlah($d->jumlah) . ' ' . $d->satuan . '): *' . $d->status_laundry->label() . '*'
+        )->implode("\n");
     }
 
     /** Mencatat log lalu mengembalikan URL tujuan pengiriman. */
-    public function kirim(Transaksi $transaksi, StatusLaundry $status, User $petugas): string
+    public function kirim(Transaksi $transaksi, User $petugas): string
     {
-        $pesan = $this->pesan($transaksi, $status);
+        $pesan = $this->pesan($transaksi);
         $nomor = $transaksi->pelanggan->telepon;
 
         NotifikasiWa::create([
             'transaksi_id' => $transaksi->id,
             'pelanggan_id' => $transaksi->pelanggan_id,
             'user_id' => $petugas->id,
-            'status' => $status,
+            'status' => $transaksi->status_laundry, // status keseluruhan saat pesan disiapkan
             'nomor_tujuan' => $nomor,
             'pesan' => $pesan,
             'dibuat_pada' => now(),
@@ -62,7 +74,10 @@ class WhatsAppService
 
         return match (config('laundry.wa_driver')) {
             // case 'cloud_api': / case 'fonnte': tambahkan di sini
-            default => 'https://wa.me/' . $nomor . '?text=' . rawurlencode($pesan),
+            default => match (config('laundry.wa_tautan')) {
+                    'web' => 'https://web.whatsapp.com/send?phone=' . $nomor . '&text=' . rawurlencode($pesan),
+                    default => 'https://wa.me/' . $nomor . '?text=' . rawurlencode($pesan),
+                },
         };
     }
 }

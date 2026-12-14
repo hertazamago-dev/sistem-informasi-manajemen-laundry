@@ -46,6 +46,7 @@ class TransaksiService
                     'jumlah' => $jumlah,
                     'harga_satuan' => $layanan->harga,
                     'subtotal' => $subtotal,
+                    'status_laundry' => StatusLaundry::Menunggu, // tiap layanan punya status sendiri
                 ];
             }
 

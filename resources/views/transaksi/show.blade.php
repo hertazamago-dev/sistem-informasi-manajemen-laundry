@@ -5,8 +5,7 @@
     @php
         $operasional = !auth()->user()->isAdmin(); // hanya Petugas yang mengubah status/pembayaran; Admin hanya melihat
         $lunas = $transaksi->status_pembayaran === \App\Enums\StatusPembayaran::Lunas;
-        $indeksSekarang = array_search($transaksi->status_laundry, $alur, true);
-        $tertahan = $berikutnya === \App\Enums\StatusLaundry::SudahDiambil && !$lunas; // belum lunas, belum boleh diambil
+        $sudahDiambil = $transaksi->status_laundry === \App\Enums\StatusLaundry::SudahDiambil;
     @endphp
 
     {{-- Banner kembalian: muncul setelah pembayaran yang melebihi sisa tagihan --}}
@@ -21,12 +20,12 @@
     @endif
 
     {{-- Tombol WA muncul langsung setelah status diubah --}}
-    @if ($operasional && session('wa_status') && in_array(session('wa_status'), array_map(fn($s) => $s->value, $statusWa), true))
+    @if ($operasional && session('wa_status')), array_map(fn($s) => $s->value, $statusWa), true))
         <div class="alert alert-success d-flex justify-content-between align-items-center flex-wrap gap-2 no-print">
             <span><i class="bi bi-whatsapp"></i> Beritahu <b>{{ $transaksi->pelanggan->nama }}</b> bahwa laundry kini
                 <b>{{ \App\Enums\StatusLaundry::from(session('wa_status'))->label() }}</b>?</span>
-            <form method="POST" action="{{ route('transaksi.wa', $transaksi) }}" target="_blank">
-                @csrf <input type="hidden" name="status" value="{{ session('wa_status') }}">
+            <form method="POST" action="{{ route('transaksi.wa', $transaksi) }}" target="wa_pelanggan">
+                @csrf
                 <button class="btn btn-success btn-sm"><i class="bi bi-whatsapp"></i> Kirim WA ke Pelanggan</button>
             </form>
         </div>
@@ -51,45 +50,89 @@
 
     <div class="row g-3">
         <div class="col-lg-7">
-            {{-- Proses laundry --}}
+            {{-- Proses laundry: tiap layanan punya alur dan status sendiri --}}
             <div class="cardx mb-3">
                 <div class="cardx-head">
                     <h2><i class="bi bi-arrow-repeat text-primary"></i> Proses Laundry</h2>
+                    <span class="small text-muted">{{ $jumlahSiap }} dari {{ $proses->count() }} layanan siap diambil</span>
                 </div>
                 <div class="cardx-body">
-                    <div class="stepper mb-3">
-                        @foreach ($alur as $i => $s)
-                            <div class="step {{ $i < $indeksSekarang ? 'done' : ($i === $indeksSekarang ? 'now' : '') }}">
-                                <div class="dot"><i class="bi {{ $i < $indeksSekarang ? 'bi-check-lg' : $s->ikon() }}"></i>
-                                </div>{{ $s->label() }}
+                    @foreach ($proses as $p)
+                        @php
+                            $d = $p['detail'];
+                            $alurD = $p['alur'];
+                            $next = $p['berikutnya'];
+                            $idx = array_search($d->status_laundry, $alurD, true);
+                            $selesaiD = $idx === count($alurD) - 1; // layanan ini sudah Siap Diambil
+                        @endphp
+                        <div class="{{ !$loop->last ? 'pb-3 mb-3 border-bottom' : '' }}">
+                            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+                                <div>
+                                    <div class="fw-semibold">{{ $d->nama_layanan }}</div>
+                                    <div class="small text-muted">{{ \App\Support\Format::jumlah($d->jumlah) }} {{ $d->satuan }}
+                                    </div>
+                                </div>
+                                <x-badge-status :status="$d->status_laundry" />
                             </div>
-                        @endforeach
-                    </div>
-                    @if ($berikutnya && $operasional)
-                        <form method="POST" action="{{ route('transaksi.status', $transaksi) }}" data-sekali
-                            class="row g-2 align-items-end">
-                            @csrf
-                            <div class="col-md-7">
-                                <label class="form-label small mb-1">Catatan (opsional)</label>
-                                <input type="text" name="catatan" class="form-control" maxlength="255"
-                                    placeholder="Contoh: noda membandel sudah dihilangkan" @disabled($tertahan)>
+
+                            <div class="stepper mb-2">
+                                @foreach ($alurD as $i => $s)
+                                    <div
+                                        class="step {{ $i < $idx || ($selesaiD && $i === $idx) ? 'done' : ($i === $idx ? 'now' : '') }}">
+                                        <div class="dot"><i class="bi {{ $i < $idx ? 'bi-check-lg' : $s->ikon() }}"></i></div>
+                                        {{ $s->label() }}
+                                    </div>
+                                @endforeach
                             </div>
-                            <div class="col-md-5 d-grid">
-                                <button class="btn btn-primary" @disabled($tertahan)><i
-                                        class="bi {{ $berikutnya->ikon() }}"></i> Lanjut: {{ $berikutnya->label() }}</button>
-                            </div>
-                        </form>
-                        @if ($tertahan)
-                            <div class="alert alert-danger py-2 mt-3 mb-0 small"><i class="bi bi-lock"></i> Pembayaran belum lunas
-                                (sisa @rupiah($transaksi->sisa)). Selesaikan pembayaran agar laundry bisa ditandai <b>Sudah
-                                    Diambil</b>.</div>
-                        @endif
-                    @elseif ($berikutnya)
-                        <div class="small text-muted"><i class="bi bi-eye"></i> Tampilan hanya lihat. Perubahan status dilakukan
-                            oleh petugas.</div>
-                    @else
+
+                            @php $catatanTerakhir = $transaksi->riwayat->where('detail_transaksi_id', $d->id)->filter(fn($r) => filled($r->catatan))->last(); @endphp
+                            @if ($catatanTerakhir)
+                                <div class="small text-muted mb-2"><i class="bi bi-chat-left-text"></i> Catatan:
+                                    {{ $catatanTerakhir->catatan }}
+                                    <span class="opacity-75">({{ $catatanTerakhir->petugas->name }},
+                                        {{ $catatanTerakhir->waktu->format('d/m H:i') }})</span>
+                                </div>
+                            @endif
+
+                            @if ($next && $operasional && !$sudahDiambil)
+                                <form method="POST" action="{{ route('transaksi.detail.status', $d) }}" data-sekali
+                                    class="row g-2 align-items-end">
+                                    @csrf
+                                    <div class="col-md-7">
+                                        <input type="text" name="catatan" class="form-control form-control-sm" maxlength="255"
+                                            placeholder="Catatan (opsional)">
+                                    </div>
+                                    <div class="col-md-5 d-grid">
+                                        <button class="btn btn-primary btn-sm"><i class="bi {{ $next->ikon() }}"></i> Lanjut:
+                                            {{ $next->label() }}</button>
+                                    </div>
+                                </form>
+                            @elseif ($next && !$operasional)
+                                <div class="small text-muted"><i class="bi bi-eye"></i> Tampilan hanya lihat. Perubahan status
+                                    dilakukan oleh petugas.</div>
+                            @endif
+                        </div>
+                    @endforeach
+
+                    <hr>
+                    @if ($sudahDiambil)
                         <div class="alert alert-success py-2 mb-0"><i class="bi bi-check2-all"></i> Laundry sudah diambil
                             pelanggan. Proses selesai.</div>
+                    @elseif ($jumlahSiap < $proses->count())
+                        <div class="small text-muted"><i class="bi bi-hourglass-split"></i> Pengambilan bisa dicatat setelah
+                            semua layanan berstatus Siap Diambil.</div>
+                    @elseif (!$operasional)
+                        <div class="small text-muted"><i class="bi bi-eye"></i> Semua layanan siap diambil. Pengambilan dicatat
+                            oleh petugas.</div>
+                    @elseif ($lunas)
+                        <form method="POST" action="{{ route('transaksi.diambil', $transaksi) }}" data-sekali>
+                            @csrf
+                            <button class="btn btn-success w-100"><i class="bi bi-check2-all"></i> Tandai Sudah Diambil</button>
+                        </form>
+                    @else
+                        <div class="alert alert-danger py-2 mb-0 small"><i class="bi bi-lock"></i> Semua layanan sudah siap,
+                            tetapi pembayaran belum lunas (sisa @rupiah($transaksi->sisa)). Selesaikan pembayaran agar laundry
+                            bisa ditandai <b>Sudah Diambil</b>.</div>
                     @endif
                 </div>
             </div>
@@ -158,6 +201,7 @@
                         @foreach ($transaksi->riwayat->reverse() as $r)
                             <li>
                                 <x-badge-status :status="$r->status" />
+                                @if ($r->detail)<span class="small fw-semibold ms-1">{{ $r->detail->nama_layanan }}</span>@endif
                                 <div class="small text-muted mt-1">{{ $r->waktu->format('d/m/Y H:i') }} &middot; oleh
                                     {{ $r->petugas->name }}
                                 </div>
@@ -226,6 +270,8 @@
                                 <div class="small text-muted">{{ $b->kode }} &middot;
                                     {{ $b->tanggal_bayar->format('d/m/Y H:i') }} &middot; {{ $b->petugas->name }}
                                 </div>
+                                @if ($b->catatan)
+                                <div class="small text-muted"><i class="bi bi-chat-left-text"></i> {{ $b->catatan }}</div>@endif
                             </div>
                             <a href="{{ route('pembayaran.bukti', $b) }}" target="_blank" class="btn btn-sm btn-light"
                                 title="Cetak bukti"><i class="bi bi-printer"></i></a>
@@ -245,20 +291,19 @@
                 </div>
                 <div class="cardx-body">
                     @if ($operasional)
-                        <form method="POST" action="{{ route('transaksi.wa', $transaksi) }}" target="_blank" class="mb-3">
+                        <form method="POST" action="{{ route('transaksi.wa', $transaksi) }}" target="wa_pelanggan" class="mb-3">
                             @csrf
-                            <label class="form-label small mb-1">Kirim info status ke
+                            <label class="form-label small mb-1">Kirim perkembangan laundry ke
                                 {{ $transaksi->pelanggan->telepon_tampil }}</label>
-                            <div class="input-group">
-                                <select name="status" class="form-select">
-                                    @foreach ($statusWa as $s)
-                                        <option value="{{ $s->value }}" @selected($s === $transaksi->status_laundry)>{{ $s->label() }}
-                                    </option>@endforeach
-                                </select>
-                                <button class="btn btn-success"><i class="bi bi-whatsapp"></i> Kirim WA</button>
-                            </div>
-                            <div class="form-text">WhatsApp terbuka dengan pesan siap kirim. Petugas tinggal menekan Kirim.
-                            </div>
+                            <button class="btn btn-success w-100"><i class="bi bi-whatsapp"></i> Kirim WA</button>
+                            <div class="form-text">Pesan berisi status <b>setiap layanan</b> saat ini. WhatsApp terbuka dengan
+                                pesan siap kirim,
+                                petugas tinggal menekan Kirim.</div>
+                            <details class="mt-2 small">
+                                <summary class="text-primary" style="cursor:pointer">Lihat isi pesan</summary>
+                                <pre class="bg-light border rounded p-2 mt-2 mb-0 small"
+                                    style="white-space:pre-wrap;font-family:inherit">{{ $pratinjauWa }}</pre>
+                            </details>
                         </form>
                     @endif
 

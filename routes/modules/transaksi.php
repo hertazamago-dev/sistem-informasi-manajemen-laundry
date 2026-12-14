@@ -12,7 +12,8 @@ Route::middleware('role:petugas')->group(function () {
     Route::resource('transaksi', TransaksiController::class)->parameters(['transaksi' => 'transaksi'])->only(['index', 'create', 'store']);
 
     // Proses laundry, pembayaran, dan notifikasi WhatsApp
-    Route::post('transaksi/{transaksi}/status', [StatusLaundryController::class, 'update'])->name('transaksi.status');
+    Route::post('transaksi/detail/{detail}/status', [StatusLaundryController::class, 'updateDetail'])->name('transaksi.detail.status');
+    Route::post('transaksi/{transaksi}/diambil', [StatusLaundryController::class, 'diambil'])->name('transaksi.diambil');
     Route::post('transaksi/{transaksi}/pembayaran', [PembayaranController::class, 'store'])->name('pembayaran.store');
     Route::post('transaksi/{transaksi}/wa', [NotifikasiWaController::class, 'store'])->name('transaksi.wa');
 });

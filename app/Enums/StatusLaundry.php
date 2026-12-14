@@ -45,6 +45,12 @@ enum StatusLaundry: string
         };
     }
 
+    /** Posisi status dalam urutan umum (Menunggu = 0 ... Sudah Diambil = 5). */
+    public function urutan(): int
+    {
+        return array_search($this, self::cases(), true);
+    }
+
     /** Status yang dianggap "sedang diproses". */
     public static function diproses(): array
     {
